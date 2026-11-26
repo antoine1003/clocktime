@@ -52,6 +52,26 @@ Sans token, la fonctionnalité est simplement désactivée. Ne commite jamais to
 - Si tu as oublié de lancer un chrono : bouton ▾ à côté de ▶ (« il y a 15 min… ») ou, chrono en cours, champ « Début du chrono ».
 - Les colonnes sont ajoutées automatiquement au démarrage sur une base existante.
 
+## Sauvegardes (cron)
+
+`scripts/backup.sh` fait un `mysqldump` compressé de la base dans `~/backups/clocktime/` (hors du dépôt, droits 600) et supprime les sauvegardes de plus de 14 jours. Les identifiants restent dans le conteneur MySQL : rien de sensible dans le script. En cas d'échec, un message Telegram est envoyé si le rappel Telegram est configuré.
+
+```bash
+chmod +x scripts/*.sh
+./scripts/backup.sh                       # test manuel
+crontab -e                                # puis ajouter, par exemple tous les jours à 3h30 :
+30 3 * * * /var/www/clocktime/scripts/backup.sh >> /var/log/clocktime-backup.log 2>&1
+```
+
+Variables facultatives : `COMPOSE_FILE` (défaut `docker-compose.apache.yml`), `BACKUP_DIR`, `KEEP_DAYS`.
+Une sauvegarde qui reste sur le même serveur ne protège pas d'une perte du VPS : copie-la de temps en temps ailleurs (`scp`, `rsync` ou un stockage objet).
+
+Restaurer (remplace la base actuelle) :
+
+```bash
+./scripts/restore.sh ~/backups/clocktime/clocktime_AAAA-MM-JJ_HHMMSS.sql.gz
+```
+
 ## Importer Toggl
 
 Toggl Track → Reports → **Detailed** → période « All time » → Export → **CSV**.
