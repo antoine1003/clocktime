@@ -147,12 +147,13 @@ export default async function entriesRoutes(app) {
     const paged = req.query.paged === '1';
     const limit = paged ? Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200) : 1000;
     const offset = paged ? Math.max(parseInt(req.query.offset, 10) || 0, 0) : 0;
-    const ORDER = {
-      recent: 'last_start DESC, e.title, e.project_id',
-      time: 'total_seconds DESC, e.title, e.project_id',
-      name: 'e.title ASC, e.project_id',
+    // Tri par colonne (?sort=<colonne>&dir=asc|desc)
+    const SORT = {
+      title: 'e.title', project: 'project_name', sessions: 'sessions', first: 'first_start',
+      last: 'last_start', time: 'total_seconds', amount: 'total_amount',
     };
-    const order = ORDER[req.query.sort] || ORDER.recent;
+    const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
+    const order = `${SORT[req.query.sort] || SORT.last} ${dir}, e.title ASC, e.project_id`;
     const secExpr = 'TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP()))';
     const groupSql = `SELECT e.title, e.project_id, p.name AS project_name, p.color AS project_color,
               COUNT(*) AS sessions,

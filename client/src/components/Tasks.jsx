@@ -2,9 +2,9 @@ import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useDebouncedValue } from '@mantine/hooks';
 import {
   ActionIcon, Badge, ColorSwatch, Group, Loader, Modal, Paper, Select, SegmentedControl, Stack, Table,
-  Pagination, Text, TextInput, Button,
+  Pagination, Text, TextInput, Button, UnstyledButton,
 } from '@mantine/core';
-import { IconExternalLink, IconPencil, IconPlayerPlayFilled, IconSearch } from '@tabler/icons-react';
+import { IconArrowDown, IconArrowUp, IconArrowsSort, IconExternalLink, IconPencil, IconPlayerPlayFilled, IconSearch } from '@tabler/icons-react';
 import { api } from '../api.js';
 import EntryForm from './EntryForm.jsx';
 import { fmtHM, fmtMoney, fmtTime, safeUrl, seconds } from '../utils.js';
@@ -18,6 +18,22 @@ const PERIODS = {
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
 const fmtDay = (iso) => new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
+// En-tête de colonne triable (clic : croissant / décroissant)
+function SortTh({ label, col, sort, onSort, right = false, ...rest }) {
+  const active = sort.key === col;
+  const Icon = !active ? IconArrowsSort : sort.dir === 'asc' ? IconArrowUp : IconArrowDown;
+  return (
+    <Table.Th ta={right ? 'right' : undefined} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} {...rest}>
+      <UnstyledButton onClick={() => onSort(col)} fz="inherit" fw="inherit">
+        <Group gap={4} wrap="nowrap" justify={right ? 'flex-end' : 'flex-start'}>
+          <span>{label}</span>
+          <Icon size={14} opacity={active ? 1 : 0.35} />
+        </Group>
+      </UnstyledButton>
+    </Table.Th>
+  );
+}
+
 const keyOf = (t) => `${t.title.toLowerCase()}|${t.projectId ?? ''}`;
 
 function Sessions({ task, version, projects, allTags, onSave, onDelete }) {
@@ -91,7 +107,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
   const [dq] = useDebouncedValue(q, 250);
   const [projectId, setProjectId] = useState(null);
   const [period, setPeriod] = useState('all');
-  const [sort, setSort] = useState('recent');
+  const [sort, setSort] = useState({ key: 'last', dir: 'desc' });
   const [pageSize, setPageSize] = useState('50');
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null); // { items, total, totals } ; conservé pendant le rechargement
@@ -100,9 +116,11 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
   // Retour page 1 quand un filtre change
   useEffect(() => { setPage(1); setOpen(null); }, [dq, projectId, period, sort, pageSize]);
 
+  const onSort = useCallback((key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'title' || key === 'project' ? 'asc' : 'desc' })), []);
+
   const reqId = useRef(0);
   useEffect(() => {
-    const params = new URLSearchParams({ paged: '1', sort, limit: pageSize, offset: String((page - 1) * Number(pageSize)) });
+    const params = new URLSearchParams({ paged: '1', sort: sort.key, dir: sort.dir, limit: pageSize, offset: String((page - 1) * Number(pageSize)) });
     if (dq.trim()) params.set('q', dq.trim());
     if (projectId) params.set('projectId', projectId);
     const from = PERIODS[period][1]();
@@ -133,8 +151,6 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
             <Text size="sm" fw={500} mb={4}>Période</Text>
             <SegmentedControl value={period} onChange={setPeriod} data={Object.entries(PERIODS).map(([value, [label]]) => ({ value, label }))} />
           </div>
-          <Select w={170} label="Trier par" value={sort} onChange={setSort} allowDeselect={false}
-            data={[{ value: 'recent', label: 'Plus récentes' }, { value: 'time', label: 'Temps total' }, { value: 'name', label: 'Nom' }]} />
         </Group>
         <Group mt="md" gap="xl">
           <Text size="sm" c="dimmed">{data?.total ?? 0} tâche{(data?.total ?? 0) > 1 ? 's' : ''} · {data?.totals.sessions ?? 0} session{(data?.totals.sessions ?? 0) > 1 ? 's' : ''}</Text>
@@ -147,14 +163,14 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
         <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>Tâche</Table.Th>
-              <Table.Th visibleFrom="sm">Projet</Table.Th>
+              <SortTh label="Tâche" col="title" sort={sort} onSort={onSort} />
+              <SortTh label="Projet" col="project" sort={sort} onSort={onSort} visibleFrom="sm" />
               <Table.Th visibleFrom="md">Tags</Table.Th>
-              <Table.Th ta="right">Sessions</Table.Th>
-              <Table.Th visibleFrom="md">Première</Table.Th>
-              <Table.Th visibleFrom="sm">Dernière</Table.Th>
-              <Table.Th ta="right">Temps total</Table.Th>
-              {totalAmount > 0 && <Table.Th ta="right" visibleFrom="sm">Montant</Table.Th>}
+              <SortTh label="Sessions" col="sessions" sort={sort} onSort={onSort} right />
+              <SortTh label="Première" col="first" sort={sort} onSort={onSort} visibleFrom="md" />
+              <SortTh label="Dernière" col="last" sort={sort} onSort={onSort} visibleFrom="sm" />
+              <SortTh label="Temps total" col="time" sort={sort} onSort={onSort} right />
+              {totalAmount > 0 && <SortTh label="Montant" col="amount" sort={sort} onSort={onSort} right visibleFrom="sm" />}
               <Table.Th w={50} />
             </Table.Tr>
           </Table.Thead>
