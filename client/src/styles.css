@@ -31,5 +31,9 @@ body { margin: 0; }
 .calendar-wrap .fc .fc-event { border-radius: 6px; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); cursor: pointer; }
 .fc-ev { padding: 1px 4px; overflow: hidden; line-height: 1.25; }
 .fc-ev-title { font-weight: 600; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-wrap .fc .fc-event-main { overflow: hidden; }
+/* Entrées courtes : une seule ligne (titre), le détail complet est dans l'infobulle au survol */
+.calendar-wrap .fc-timegrid-event-short .fc-ev { display: flex; align-items: center; height: 100%; padding-top: 0; padding-bottom: 0; }
+.calendar-wrap .fc-timegrid-event-short .fc-ev-sub { display: none; }
 .fc-ev-sub { font-size: .7rem; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-wrap .fc-daygrid-event .fc-ev { display: flex; gap: 6px; }

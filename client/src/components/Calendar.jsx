@@ -4,13 +4,35 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import frLocale from '@fullcalendar/core/locales/fr';
-import { Button, Group, Modal, Paper, Text } from '@mantine/core';
+import { Badge, Button, ColorSwatch, Group, HoverCard, Modal, Paper, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconTrash } from '@tabler/icons-react';
 import { api } from '../api.js';
 import EntryForm from './EntryForm.jsx';
 import NewEntryForm from './NewEntryModal.jsx';
-import { fmtHM, safeUrl, seconds, secondsByDay, dayKey } from '../utils.js';
+import { fmtHM, fmtMoney, fmtTime, safeUrl, seconds, secondsByDay, dayKey } from '../utils.js';
+
+// Infobulle complète d'une entrée, affichée au survol après un court délai
+function EntryCard({ e, tick }) {
+  const rate = e.hourlyRate ?? e.projectRate;
+  const secs = seconds(e, tick);
+  const day = new Date(e.start).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return (
+    <Stack gap={6}>
+      <Text fw={700} lh={1.3} style={{ wordBreak: 'break-word' }}>{e.title || '(sans titre)'}</Text>
+      {e.projectName && (
+        <Group gap={6} wrap="nowrap"><ColorSwatch color={e.projectColor || '#868e96'} size={11} /><Text size="sm">{e.projectName}</Text></Group>
+      )}
+      <Text size="sm" c="dimmed">
+        <span style={{ textTransform: 'capitalize' }}>{day}</span> · {fmtTime(e.start)} – {e.end ? fmtTime(e.end) : 'en cours'} · <b>{fmtHM(secs)}</b>
+      </Text>
+      {e.tags.length > 0 && <Group gap={4}>{e.tags.map((t) => <Badge key={t.id ?? t.name} size="xs" variant="light" tt="none">{t.name}</Badge>)}</Group>}
+      {e.description && <Text size="sm" lineClamp={8} style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{e.description}</Text>}
+      {e.url && <Text size="xs" c="dimmed" truncate>{e.url}</Text>}
+      {rate != null && rate > 0 && <Text size="xs" c="dimmed">{fmtMoney(rate)}/h · {fmtMoney((secs / 3600) * rate)}</Text>}
+    </Stack>
+  );
+}
 
 export default function Calendar({ version, projects, allTags, onSave, onCreate, onDelete }) {
   const [range, setRange] = useState(null);
@@ -114,16 +136,22 @@ export default function Calendar({ version, projects, allTags, onSave, onCreate,
           // Bloc fantôme affiché pendant la sélection d'une plage : pas encore d'entrée
           if (!e) return <div className="fc-ev"><div className="fc-ev-title">{arg.timeText}</div></div>;
           return (
-            <div className="fc-ev">
-              <div className="fc-ev-title">{arg.event.title}</div>
-              {arg.view.type !== 'dayGridMonth' && (
-                <>
-                  {e.projectName && <div className="fc-ev-sub">{e.projectName}</div>}
-                  <div className="fc-ev-sub">{fmtHM(seconds(e, tick))}{e.end ? '' : ' · en cours'}</div>
-                </>
-              )}
-              {arg.view.type === 'dayGridMonth' && <div className="fc-ev-sub">{fmtHM(seconds(e, tick))}</div>}
-            </div>
+            <HoverCard openDelay={500} closeDelay={50} width={340} shadow="md" withinPortal position="right-start" offset={8} withArrow
+              keepMounted={false} transitionProps={{ duration: 100 }}>
+              <HoverCard.Target>
+                <div className="fc-ev">
+                  <div className="fc-ev-title">{arg.event.title}</div>
+                  {arg.view.type !== 'dayGridMonth' && (
+                    <>
+                      {e.projectName && <div className="fc-ev-sub">{e.projectName}</div>}
+                      <div className="fc-ev-sub">{fmtHM(seconds(e, tick))}{e.end ? '' : ' · en cours'}</div>
+                    </>
+                  )}
+                  {arg.view.type === 'dayGridMonth' && <div className="fc-ev-sub">{fmtHM(seconds(e, tick))}</div>}
+                </div>
+              </HoverCard.Target>
+              <HoverCard.Dropdown><EntryCard e={e} tick={tick} /></HoverCard.Dropdown>
+            </HoverCard>
           );
         }}
       />
