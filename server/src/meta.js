@@ -1,4 +1,4 @@
-import { pool, bad } from './db.js';
+import { pool, bad, parseRate, rateOut } from './db.js';
 
 const color = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : undefined);
 
@@ -6,19 +6,19 @@ export default async function metaRoutes(app) {
   // ---- Projets ----
   app.get('/projects', async () => {
     const [rows] = await pool.query(
-      `SELECT p.id, p.name, p.client, p.color, p.archived,
+      `SELECT p.id, p.name, p.client, p.color, p.archived, p.hourly_rate,
               (SELECT COUNT(*) FROM entries e WHERE e.project_id = p.id) AS entryCount
        FROM projects p ORDER BY p.archived, p.name`,
     );
-    return rows.map((r) => ({ ...r, archived: !!r.archived }));
+    return rows.map(({ hourly_rate, ...r }) => ({ ...r, hourlyRate: rateOut(hourly_rate), archived: !!r.archived }));
   });
 
   app.post('/projects', async (req) => {
-    const { name, client, color: c } = req.body || {};
+    const { name, client, color: c, hourlyRate } = req.body || {};
     if (!name || !String(name).trim()) throw bad('Nom requis');
     try {
-      const [res] = await pool.query('INSERT INTO projects (name, client, color) VALUES (?, ?, ?)', [
-        String(name).trim().slice(0, 190), client ? String(client).slice(0, 190) : null, color(c) || '#6366f1',
+      const [res] = await pool.query('INSERT INTO projects (name, client, color, hourly_rate) VALUES (?, ?, ?, ?)', [
+        String(name).trim().slice(0, 190), client ? String(client).slice(0, 190) : null, color(c) || '#6366f1', parseRate(hourlyRate),
       ]);
       return { id: res.insertId };
     } catch (e) {
@@ -33,6 +33,7 @@ export default async function metaRoutes(app) {
     if (b.name !== undefined) { if (!String(b.name).trim()) throw bad('Nom requis'); sets.push('name = ?'); params.push(String(b.name).trim().slice(0, 190)); }
     if (b.client !== undefined) { sets.push('client = ?'); params.push(b.client ? String(b.client).slice(0, 190) : null); }
     if (b.color !== undefined && color(b.color)) { sets.push('color = ?'); params.push(b.color); }
+    if (b.hourlyRate !== undefined) { sets.push('hourly_rate = ?'); params.push(parseRate(b.hourlyRate)); }
     if (b.archived !== undefined) { sets.push('archived = ?'); params.push(b.archived ? 1 : 0); }
     if (sets.length) {
       try { await pool.query(`UPDATE projects SET ${sets.join(', ')} WHERE id = ?`, [...params, req.params.id]); }

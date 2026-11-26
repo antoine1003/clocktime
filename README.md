@@ -44,6 +44,14 @@ Si un chrono tourne depuis trop longtemps, Clocktime envoie un message sur Teleg
 
 Sans token, la fonctionnalité est simplement désactivée. Ne commite jamais ton `.env`.
 
+## Facturation (facultative)
+
+- Un **taux horaire** peut être défini sur un projet (Réglages) et surchargé sur chaque tâche (champ « Taux horaire »).
+- Sans taux (ex. projets facturés à la journée), le temps n'est pas facturé.
+- L'onglet **Facturation** calcule le montant par client / projet / tâche entre deux dates, avec export CSV.
+- Si tu as oublié de lancer un chrono : bouton ▾ à côté de ▶ (« il y a 15 min… ») ou, chrono en cours, champ « Début du chrono ».
+- Les colonnes sont ajoutées automatiquement au démarrage sur une base existante.
+
 ## Importer Toggl
 
 Toggl Track → Reports → **Detailed** → période « All time » → Export → **CSV**.
@@ -61,7 +69,3 @@ cp .env.example .env   # DB_HOST=127.0.0.1, DB_PASSWORD=clocktime, ADMIN_*, COOK
 cd server && npm install && npm run dev      # API sur :3000
 cd client && npm install && npm run dev      # front sur :5173 (proxy /api)
 ```
-
-## Licence
-
-[MIT](LICENSE)

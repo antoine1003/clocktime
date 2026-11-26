@@ -73,3 +73,5 @@ export function secondsByDay(entries, now) {
   }
   return map;
 }
+
+export const fmtMoney = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(n || 0);

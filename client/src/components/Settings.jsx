@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActionIcon, Alert, Badge, Button, ColorInput, FileInput, Group, Paper, SimpleGrid, Stack, Text, TextInput, Title, List } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, ColorInput, FileInput, Group, NumberInput, Paper, SimpleGrid, Stack, Text, TextInput, Title, List } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconArchive, IconArchiveOff, IconBrandTelegram, IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
 import { api } from '../api.js';
@@ -83,22 +83,25 @@ function Projects({ projects, reload }) {
   const [name, setName] = useState('');
   const [client, setClient] = useState('');
   const [color, setColor] = useState(PROJECT_COLORS[0]);
+  const [rate, setRate] = useState('');
   const wrap = (fn) => async (...a) => { try { await fn(...a); await reload(); } catch (e) { fail(e); } };
   const add = wrap(async (e) => {
     e.preventDefault();
-    await api.post('/projects', { name, client, color });
-    setName(''); setClient(''); setColor(PROJECT_COLORS[(PROJECT_COLORS.indexOf(color) + 1) % PROJECT_COLORS.length]);
+    await api.post('/projects', { name, client, color, hourlyRate: rate === '' ? null : rate });
+    setName(''); setClient(''); setRate(''); setColor(PROJECT_COLORS[(PROJECT_COLORS.indexOf(color) + 1) % PROJECT_COLORS.length]);
   });
   const patch = wrap((id, p) => api.patch(`/projects/${id}`, p));
   const remove = wrap((id) => api.del(`/projects/${id}`));
 
   return (
     <Paper withBorder radius="lg" p="md">
-      <Title order={4} mb="sm">Projets</Title>
+      <Title order={4} mb={4}>Projets</Title>
+      <Text size="sm" c="dimmed" mb="sm">Le taux horaire est facultatif : sans taux (ex. projets facturés à la journée), le temps n'est pas compté dans la facturation. Il peut être surchargé sur chaque tâche.</Text>
       <Group component="form" onSubmit={add} align="flex-end" mb="md" wrap="wrap">
         <ColorInput w={140} label="Couleur" value={color} onChange={setColor} swatches={PROJECT_COLORS} swatchesPerRow={6} format="hex" withEyeDropper={false} />
         <TextInput style={{ flex: 1, minWidth: 160 }} label="Nom" placeholder="Nom du projet" value={name} onChange={(e) => setName(e.target.value)} required />
         <TextInput style={{ flex: 1, minWidth: 140 }} label="Client" placeholder="Facultatif" value={client} onChange={(e) => setClient(e.target.value)} />
+        <NumberInput w={130} label="Taux horaire" placeholder="Non facturé" min={0} decimalScale={2} suffix=" €/h" hideControls value={rate} onChange={setRate} />
         <Button type="submit" leftSection={<IconPlus size={16} />}>Ajouter</Button>
       </Group>
       <Stack gap="xs">
@@ -108,6 +111,12 @@ function Projects({ projects, reload }) {
               onChangeEnd={(c) => c !== p.color && patch(p.id, { color: c })} aria-label="Couleur" />
             <TextInput style={{ flex: 1, minWidth: 140 }} defaultValue={p.name} onBlur={(e) => e.target.value !== p.name && patch(p.id, { name: e.target.value })} aria-label="Nom" />
             <TextInput style={{ flex: 1, minWidth: 120 }} defaultValue={p.client || ''} placeholder="Client" onBlur={(e) => e.target.value !== (p.client || '') && patch(p.id, { client: e.target.value })} aria-label="Client" />
+            <NumberInput w={120} defaultValue={p.hourlyRate ?? ''} placeholder="Non facturé" min={0} decimalScale={2} suffix=" €/h" hideControls aria-label="Taux horaire"
+              onBlur={(e) => {
+                const v = e.target.value.replace(/[^\d,.]/g, '').replace(',', '.');
+                const n = v === '' ? null : Number(v);
+                if (n !== (p.hourlyRate ?? null)) patch(p.id, { hourlyRate: n });
+              }} />
             <Badge variant="light" color="gray" visibleFrom="sm">{p.entryCount}</Badge>
             <ActionIcon variant="subtle" color="gray" title={p.archived ? 'Désarchiver' : 'Archiver'} onClick={() => patch(p.id, { archived: !p.archived })}>
               {p.archived ? <IconArchiveOff size={17} /> : <IconArchive size={17} />}

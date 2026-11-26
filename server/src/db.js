@@ -67,9 +67,29 @@ export async function waitForDb(retries = 40) {
   }
 }
 
+async function ensureColumn(table, column, ddl) {
+  const [rows] = await pool.query(
+    'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [table, column],
+  );
+  if (!rows.length) await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+}
+
 export async function migrate() {
   for (const sql of SCHEMA) await pool.query(sql);
+  // Évolutions de schéma (bases déjà existantes) : tarif horaire facultatif
+  await ensureColumn('projects', 'hourly_rate', 'DECIMAL(8,2) NULL');
+  await ensureColumn('entries', 'hourly_rate', 'DECIMAL(8,2) NULL');
 }
+
+// Tarif horaire : null si vide, sinon nombre entre 0 et 99999
+export function parseRate(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 99999) throw bad('Tarif horaire invalide');
+  return Math.round(n * 100) / 100;
+}
+export const rateOut = (v) => (v == null ? null : Number(v));
 
 export async function withTx(fn) {
   const conn = await pool.getConnection();

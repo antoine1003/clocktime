@@ -1,4 +1,4 @@
-import { pool, withTx, toIso, toSql, bad } from './db.js';
+import { pool, withTx, toIso, toSql, bad, parseRate, rateOut } from './db.js';
 
 export function normalizeUrl(value) {
   if (value == null) return null;
@@ -37,6 +37,8 @@ const serialize = (r, tags) => ({
   projectId: r.project_id,
   projectName: r.project_name || null,
   projectColor: r.project_color || null,
+  hourlyRate: rateOut(r.hourly_rate),
+  projectRate: rateOut(r.project_rate),
   start: toIso(r.start_time),
   end: toIso(r.end_time),
   tags: tags || [],
@@ -44,7 +46,7 @@ const serialize = (r, tags) => ({
 
 async function loadEntries(where, params, limit = 5000) {
   const [rows] = await pool.query(
-    `SELECT e.*, p.name AS project_name, p.color AS project_color
+    `SELECT e.*, p.name AS project_name, p.color AS project_color, p.hourly_rate AS project_rate
      FROM entries e LEFT JOIN projects p ON p.id = e.project_id
      WHERE ${where} ORDER BY e.start_time DESC LIMIT ${Number(limit)}`,
     params,
@@ -71,6 +73,7 @@ function readFields(body, { partial }) {
   if (has('description')) out.description = body.description ? String(body.description) : null;
   if (has('url')) out.url = normalizeUrl(body.url);
   if (has('projectId')) out.project_id = body.projectId ? Number(body.projectId) : null;
+  if (has('hourlyRate')) out.hourly_rate = parseRate(body.hourlyRate);
   if (!partial) {
     out.title ??= '';
   }
@@ -88,6 +91,40 @@ export default async function entriesRoutes(app) {
     if (from) { conds.push('(e.end_time IS NULL OR e.end_time >= ?)'); params.push(toSql(from)); }
     if (to) { conds.push('e.start_time < ?'); params.push(toSql(to)); }
     return loadEntries(conds.join(' AND '), params);
+  });
+
+  // Facturation : temps et montant par client / projet / tâche sur une période (tarif de l'entrée, sinon du projet)
+  app.get('/billing', async (req) => {
+    const { from, to } = req.query;
+    if (!from || !to) throw bad('from et to requis');
+    const sec = 'TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP()))';
+    const rate = 'COALESCE(e.hourly_rate, p.hourly_rate)';
+    const [rows] = await pool.query(
+      `SELECT p.id AS project_id, p.name AS project_name, p.client, p.color AS project_color, e.title,
+              COUNT(*) AS sessions,
+              SUM(${sec}) AS seconds,
+              SUM(CASE WHEN ${rate} IS NULL THEN 0 ELSE ${sec} END) AS billed_seconds,
+              SUM(CASE WHEN ${rate} IS NULL THEN 0 ELSE ${sec} * ${rate} / 3600 END) AS amount,
+              MIN(${rate}) AS min_rate, MAX(${rate}) AS max_rate
+       FROM entries e LEFT JOIN projects p ON p.id = e.project_id
+       WHERE e.start_time >= ? AND e.start_time < ?
+       GROUP BY p.id, p.name, p.client, p.color, e.title
+       ORDER BY p.client IS NULL, p.client, p.name, e.title`,
+      [toSql(from), toSql(to)],
+    );
+    return rows.map((r) => ({
+      projectId: r.project_id,
+      projectName: r.project_name,
+      client: r.client,
+      projectColor: r.project_color,
+      title: r.title,
+      sessions: Number(r.sessions),
+      seconds: Number(r.seconds),
+      billedSeconds: Number(r.billed_seconds),
+      amount: Number(r.amount || 0),
+      minRate: rateOut(r.min_rate),
+      maxRate: rateOut(r.max_rate),
+    }));
   });
 
   // Tâches = entrées regroupées par (titre, projet) : temps cumulé sur toutes les sessions
@@ -110,6 +147,7 @@ export default async function entriesRoutes(app) {
       `SELECT e.title, e.project_id, p.name AS project_name, p.color AS project_color,
               COUNT(*) AS sessions,
               SUM(TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP()))) AS total_seconds,
+              SUM(TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP())) * COALESCE(e.hourly_rate, p.hourly_rate, 0) / 3600) AS total_amount,
               MIN(e.start_time) AS first_start, MAX(e.start_time) AS last_start,
               MAX(e.end_time IS NULL) AS running
        FROM entries e LEFT JOIN projects p ON p.id = e.project_id
@@ -134,6 +172,7 @@ export default async function entriesRoutes(app) {
       projectColor: r.project_color,
       sessions: Number(r.sessions),
       totalSeconds: Number(r.total_seconds),
+      totalAmount: Number(r.total_amount || 0),
       firstStart: toIso(r.first_start),
       lastStart: toIso(r.last_start),
       running: !!Number(r.running),
@@ -145,11 +184,17 @@ export default async function entriesRoutes(app) {
   app.post('/entries/start', async (req) => {
     const body = req.body || {};
     const fields = readFields(body, { partial: false });
+    // Début rétroactif : « j'ai oublié de lancer, j'ai commencé il y a 1 h »
+    let customStart = null;
+    if (body.start) {
+      if (new Date(body.start).getTime() > Date.now() + 60000) throw bad('Le début ne peut pas être dans le futur');
+      customStart = toSql(body.start);
+    }
     const id = await withTx(async (conn) => {
       await conn.query('UPDATE entries SET end_time = UTC_TIMESTAMP() WHERE end_time IS NULL');
       const [res] = await conn.query(
-        'INSERT INTO entries (title, description, url, project_id, start_time) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())',
-        [fields.title, fields.description ?? null, fields.url ?? null, fields.project_id ?? null],
+        'INSERT INTO entries (title, description, url, project_id, hourly_rate, start_time) VALUES (?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP()))',
+        [fields.title, fields.description ?? null, fields.url ?? null, fields.project_id ?? null, fields.hourly_rate ?? null, customStart],
       );
       if (body.tags) await setEntryTags(conn, res.insertId, body.tags);
       return res.insertId;
@@ -167,8 +212,8 @@ export default async function entriesRoutes(app) {
     const fields = readFields(body, { partial: false });
     const id = await withTx(async (conn) => {
       const [res] = await conn.query(
-        'INSERT INTO entries (title, description, url, project_id, start_time, end_time) VALUES (?, ?, ?, ?, ?, ?)',
-        [fields.title, fields.description ?? null, fields.url ?? null, fields.project_id ?? null, start, end],
+        'INSERT INTO entries (title, description, url, project_id, hourly_rate, start_time, end_time) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [fields.title, fields.description ?? null, fields.url ?? null, fields.project_id ?? null, fields.hourly_rate ?? null, start, end],
       );
       if (body.tags) await setEntryTags(conn, res.insertId, body.tags);
       return res.insertId;
@@ -198,8 +243,8 @@ export default async function entriesRoutes(app) {
     const id = await withTx(async (conn) => {
       await conn.query('UPDATE entries SET end_time = UTC_TIMESTAMP() WHERE end_time IS NULL');
       const [res] = await conn.query(
-        'INSERT INTO entries (title, description, url, project_id, start_time) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())',
-        [source.title, source.description || null, source.url || null, source.projectId],
+        'INSERT INTO entries (title, description, url, project_id, hourly_rate, start_time) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())',
+        [source.title, source.description || null, source.url || null, source.projectId, source.hourlyRate],
       );
       await setEntryTags(conn, res.insertId, source.tags.map((t) => t.name));
       return res.insertId;
@@ -224,8 +269,12 @@ export default async function entriesRoutes(app) {
         }
       }
       if (body.tags !== undefined) await setEntryTags(conn, req.params.id, body.tags);
-      const [chk] = await conn.query('SELECT start_time, end_time FROM entries WHERE id = ?', [req.params.id]);
+      const [chk] = await conn.query(
+        'SELECT start_time, end_time, start_time > UTC_TIMESTAMP() + INTERVAL 1 MINUTE AS in_future FROM entries WHERE id = ?',
+        [req.params.id],
+      );
       if (!chk.length) throw bad('Introuvable', 404);
+      if (!chk[0].end_time && Number(chk[0].in_future)) throw bad('Le début ne peut pas être dans le futur');
       if (chk[0].end_time && chk[0].end_time < chk[0].start_time) throw bad('La fin doit être après le début');
     });
     return loadOne(req.params.id);

@@ -1,11 +1,29 @@
 import { useState } from 'react';
 import { DateTimePicker } from '@mantine/dates';
-import { ActionIcon, Alert, Button, ColorSwatch, Group, Modal, Paper, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconClockStop, IconPlayerPlayFilled, IconPlayerStopFilled } from '@tabler/icons-react';
+import { ActionIcon, Alert, Button, ColorSwatch, Group, Menu, Modal, Paper, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconChevronDown, IconClockStop, IconPlayerPlayFilled, IconPlayerStopFilled } from '@tabler/icons-react';
 import EntryForm from './EntryForm.jsx';
 import { fmtClock, fromLocalInput, seconds, toLocalInput, useNow } from '../utils.js';
 
-const LONG = 3 * 3600; // au-delà, on propose de choisir l'heure de fin réelle
+const LONG = 3 * 3600;
+const AGO = [[15, '15 min'], [30, '30 min'], [60, '1 h'], [120, '2 h']];
+const agoIso = (min) => new Date(Date.now() - min * 60000).toISOString();
+
+// Corriger l'heure de début d'un chrono déjà lancé (« en fait j'ai commencé il y a 1 h »)
+function StartAdjuster({ running, onSave }) {
+  const nowLocal = toLocalInput(new Date().toISOString());
+  return (
+    <Group gap="xs" align="flex-end" wrap="wrap">
+      <DateTimePicker label="Début du chrono" size="xs" w={230} value={toLocalInput(running.start)} maxDate={nowLocal}
+        valueFormat="ddd DD MMM · HH:mm" timePickerProps={{ format: '24h', withDropdown: true }}
+        onChange={(v) => v && v <= nowLocal && onSave(running.id, { start: fromLocalInput(v) })} />
+      <Text size="xs" c="dimmed" pb={6}>Commencé plus tôt ?</Text>
+      {AGO.map(([m, label]) => (
+        <Button key={m} size="compact-xs" variant="light" onClick={() => onSave(running.id, { start: agoIso(m) })}>il y a {label}</Button>
+      ))}
+    </Group>
+  );
+} // au-delà, on propose de choisir l'heure de fin réelle
 
 function StopAtModal({ running, opened, onClose, onStop }) {
   const [end, setEnd] = useState('');
@@ -58,6 +76,17 @@ export default function Timer({ running, projects, allTags, onStart, onStop, onS
             data={projects.filter((p) => !p.archived).map((p) => ({ value: String(p.id), label: p.name }))}
             leftSection={sel ? <ColorSwatch color={sel.color} size={14} /> : null} visibleFrom="sm" />
           <Text ff="monospace" size="xl" c="dimmed" visibleFrom="xs">0:00:00</Text>
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <Tooltip label="Démarrer avec un début passé"><ActionIcon size={36} radius="xl" variant="default" aria-label="Démarrer il y a…"><IconChevronDown size={16} /></ActionIcon></Tooltip>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Label>J'ai oublié de lancer : démarrer…</Menu.Label>
+              {AGO.map(([m, label]) => (
+                <Menu.Item key={m} onClick={() => { onStart({ title, projectId, start: agoIso(m) }); setTitle(''); }}>il y a {label}</Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
           <ActionIcon size={48} radius="xl" onClick={go} aria-label="Démarrer"><IconPlayerPlayFilled size={22} /></ActionIcon>
         </Group>
       </Paper>
@@ -96,6 +125,7 @@ export default function Timer({ running, projects, allTags, onStart, onStop, onS
             </Group>
           </Alert>
         )}
+        <StartAdjuster key={`s${running.id}-${running.start}`} running={running} onSave={onSave} />
         <EntryForm key={running.id} entry={running} projects={projects} allTags={allTags} onSave={(p) => onSave(running.id, p)} />
       </Stack>
       <StopAtModal key={running.id} running={running} opened={stopOpen} onClose={() => setStopOpen(false)} onStop={onStop} />

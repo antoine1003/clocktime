@@ -7,7 +7,7 @@ import {
 import { IconExternalLink, IconPencil, IconPlayerPlayFilled, IconSearch } from '@tabler/icons-react';
 import { api } from '../api.js';
 import EntryForm from './EntryForm.jsx';
-import { fmtHM, fmtTime, safeUrl, seconds } from '../utils.js';
+import { fmtHM, fmtMoney, fmtTime, safeUrl, seconds } from '../utils.js';
 
 const PERIODS = {
   all: ['Tout', () => null],
@@ -87,6 +87,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
   }, [tasks, sort]);
 
   const total = rows.reduce((s, t) => s + t.totalSeconds, 0);
+  const totalAmount = rows.reduce((s, t) => s + (t.totalAmount || 0), 0);
   const sessionsCount = rows.reduce((s, t) => s + t.sessions, 0);
 
   return (
@@ -107,6 +108,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
         <Group mt="md" gap="xl">
           <Text size="sm" c="dimmed">{rows.length} tâche{rows.length > 1 ? 's' : ''} · {sessionsCount} session{sessionsCount > 1 ? 's' : ''}</Text>
           <Text size="sm" fw={700}>Total : {fmtHM(total)}</Text>
+          {totalAmount > 0 && <Text size="sm" fw={700}>Montant : {fmtMoney(totalAmount)}</Text>}
         </Group>
       </Paper>
 
@@ -121,6 +123,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
               <Table.Th visibleFrom="md">Première</Table.Th>
               <Table.Th visibleFrom="sm">Dernière</Table.Th>
               <Table.Th ta="right">Temps total</Table.Th>
+              {totalAmount > 0 && <Table.Th ta="right" visibleFrom="sm">Montant</Table.Th>}
               <Table.Th w={50} />
             </Table.Tr>
           </Table.Thead>
@@ -145,6 +148,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
                     <Table.Td visibleFrom="md"><Text size="sm" c="dimmed">{fmtDate(t.firstStart)}</Text></Table.Td>
                     <Table.Td visibleFrom="sm"><Text size="sm" c="dimmed">{fmtDate(t.lastStart)}</Text></Table.Td>
                     <Table.Td ta="right"><Text fw={700} ff="monospace">{fmtHM(t.totalSeconds)}</Text></Table.Td>
+                    {totalAmount > 0 && <Table.Td ta="right" visibleFrom="sm"><Text size="sm">{t.totalAmount > 0 ? fmtMoney(t.totalAmount) : '—'}</Text></Table.Td>}
                     <Table.Td onClick={(e) => e.stopPropagation()}>
                       <Tooltip label="Reprendre cette tâche">
                         <ActionIcon variant="subtle" aria-label="Reprendre" onClick={() => onStart({ title: t.title, projectId: t.projectId, tags: t.tags })}>
@@ -155,7 +159,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
                   </Table.Tr>
                   {isOpen && (
                     <Table.Tr>
-                      <Table.Td colSpan={8} p={0} style={{ background: 'var(--mantine-color-default-hover)' }}>
+                      <Table.Td colSpan={9} p={0} style={{ background: 'var(--mantine-color-default-hover)' }}>
                         <Sessions task={t} version={version} projects={projects} allTags={allTags} onSave={onSave} onDelete={onDelete} />
                       </Table.Td>
                     </Table.Tr>
@@ -164,7 +168,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
               );
             })}
             {tasks && !rows.length && (
-              <Table.Tr><Table.Td colSpan={8}><Text c="dimmed" ta="center" py="lg">Aucune tâche trouvée.</Text></Table.Td></Table.Tr>
+              <Table.Tr><Table.Td colSpan={9}><Text c="dimmed" ta="center" py="lg">Aucune tâche trouvée.</Text></Table.Td></Table.Tr>
             )}
           </Table.Tbody>
         </Table>

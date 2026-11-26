@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Button, ColorSwatch, Combobox, Group, Select, SimpleGrid, Stack, TagsInput, Text, Textarea, TextInput, useCombobox } from '@mantine/core';
+import { Badge, Button, ColorSwatch, Combobox, Group, NumberInput, Select, SimpleGrid, Stack, TagsInput, Text, Textarea, TextInput, useCombobox } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
@@ -17,6 +17,7 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
   const [tags, setTags] = useState([]);
   const [url, setUrl] = useState('');
   const [description, setDescription] = useState('');
+  const [hourlyRate, setHourlyRate] = useState('');
   const [start, setStart] = useState(toLocalInput(range.start.toISOString()));
   const [end, setEnd] = useState(toLocalInput(range.end.toISOString()));
   const [existing, setExisting] = useState(null);
@@ -45,7 +46,7 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
     setProjectId(t.projectId ? String(t.projectId) : '');
     setTags(t.tags);
     api.get(`/entries?title=${encodeURIComponent(t.title)}&projectId=${t.projectId ?? 'none'}`)
-      .then((es) => es[0]?.url && setUrl((prev) => prev || es[0].url)).catch(() => {});
+      .then((es) => { if (es[0]?.url) setUrl((prev) => prev || es[0].url); if (es[0]?.hourlyRate != null) setHourlyRate(es[0].hourlyRate); }).catch(() => {});
   };
 
   const invalid = !start || !end || end <= start;
@@ -54,7 +55,7 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
     if (invalid) return;
     setBusy(true);
     try {
-      await onCreate({ start: fromLocalInput(start), end: fromLocalInput(end), title: title.trim(), projectId: projectId || null, tags, url, description });
+      await onCreate({ start: fromLocalInput(start), end: fromLocalInput(end), title: title.trim(), projectId: projectId || null, tags, url, description, hourlyRate: hourlyRate === '' ? null : hourlyRate });
     } catch (e) {
       notifications.show({ color: 'red', message: e.message });
       setBusy(false);
@@ -126,6 +127,9 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
       </SimpleGrid>
       <TagsInput label="Tags" placeholder="Tags (Entrée pour valider)" data={allTags.map((t) => t.name)} value={tags} onChange={setTags} splitChars={[',']} />
       <Textarea label="Description" autosize minRows={2} maxRows={6} value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
+      <NumberInput label="Taux horaire (facturation)" w={{ base: '100%', sm: 260 }} min={0} decimalScale={2} suffix=" €/h" hideControls
+        placeholder={projects.find((p) => String(p.id) === projectId)?.hourlyRate != null ? `Projet : ${projects.find((p) => String(p.id) === projectId).hourlyRate} €/h` : 'Non facturé'}
+        value={hourlyRate} onChange={setHourlyRate} />
 
       <Group justify="flex-end" mt="xs">
         <Button variant="subtle" color="gray" onClick={onCancel}>Annuler</Button>

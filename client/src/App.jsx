@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActionIcon, Box, Button, Container, Grid, Group, SegmentedControl, Title, useMantineColorScheme } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconCalendar, IconChartBar, IconClockHour4, IconListSearch, IconLogout, IconMoon, IconSettings, IconSun } from '@tabler/icons-react';
+import { IconCalendar, IconChartBar, IconClockHour4, IconListSearch, IconLogout, IconMoon, IconReceipt2, IconSettings, IconSun } from '@tabler/icons-react';
 import { api } from './api.js';
 import Login from './components/Login.jsx';
 import Timer from './components/Timer.jsx';
@@ -9,6 +9,7 @@ import EntryList from './components/EntryList.jsx';
 import Calendar from './components/Calendar.jsx';
 import Tasks from './components/Tasks.jsx';
 import Sidebar from './components/Sidebar.jsx';
+import Billing from './components/Billing.jsx';
 import Reports from './components/Reports.jsx';
 import Settings from './components/Settings.jsx';
 import { fmtClock, seconds, useNow } from './utils.js';
@@ -19,6 +20,7 @@ const NAV = [
   ['calendar', 'Calendrier', IconCalendar],
   ['tasks', 'Tâches', IconListSearch],
   ['reports', 'Rapports', IconChartBar],
+  ['billing', 'Facturation', IconReceipt2],
   ['settings', 'Réglages', IconSettings],
 ];
 
@@ -134,6 +136,7 @@ export default function App() {
         {tab === 'calendar' && <Calendar version={version} projects={projects} allTags={tags} onSave={save} onCreate={create} onDelete={remove} />}
         {tab === 'tasks' && <Tasks version={version} projects={projects} allTags={tags} onStart={startFromTask} onSave={save} onDelete={remove} />}
         {tab === 'reports' && <Reports />}
+        {tab === 'billing' && <Billing />}
         {tab === 'settings' && <Settings projects={projects} tags={tags} reload={load} />}
       </Container>
     </>

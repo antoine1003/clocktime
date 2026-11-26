@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateTimePicker } from '@mantine/dates';
-import { ActionIcon, ColorSwatch, Group, Select, SimpleGrid, Stack, TagsInput, Textarea, TextInput } from '@mantine/core';
+import { ActionIcon, ColorSwatch, Group, Select, NumberInput, SimpleGrid, Stack, TagsInput, Textarea, TextInput } from '@mantine/core';
 import { IconBrandGit, IconExternalLink, IconLink } from '@tabler/icons-react';
 import { fromLocalInput, safeUrl, toLocalInput } from '../utils.js';
 
 const toDraft = (e) => ({
   title: e.title, description: e.description, url: e.url, projectId: e.projectId ? String(e.projectId) : '',
-  tags: e.tags.map((t) => t.name), start: toLocalInput(e.start), end: toLocalInput(e.end),
+  tags: e.tags.map((t) => t.name), hourlyRate: e.hourlyRate ?? '', start: toLocalInput(e.start), end: toLocalInput(e.end),
 });
 
 export default function EntryForm({ entry, projects, allTags, onSave, withTimes = false, autoFocusTitle = false }) {
@@ -18,7 +18,7 @@ export default function EntryForm({ entry, projects, allTags, onSave, withTimes 
   latest.current = d;
 
   const payload = (x) => {
-    const p = { title: x.title, description: x.description, url: x.url, projectId: x.projectId || null, tags: x.tags };
+    const p = { title: x.title, description: x.description, url: x.url, projectId: x.projectId || null, tags: x.tags, hourlyRate: x.hourlyRate === '' ? null : x.hourlyRate };
     if (withTimes) { p.start = fromLocalInput(x.start); p.end = fromLocalInput(x.end); }
     return p;
   };
@@ -38,6 +38,7 @@ export default function EntryForm({ entry, projects, allTags, onSave, withTimes 
     .filter((p) => !p.archived || p.id === entry.projectId)
     .map((p) => ({ value: String(p.id), label: p.client ? `${p.name} — ${p.client}` : p.name }));
   const link = safeUrl(d.url);
+  const projectRate = projects.find((p) => String(p.id) === d.projectId)?.hourlyRate;
 
   return (
     <Stack gap="xs">
@@ -66,6 +67,9 @@ export default function EntryForm({ entry, projects, allTags, onSave, withTimes 
         onChange={(tags) => change({ tags })} splitChars={[',']} clearable />
       <Textarea placeholder="Description…" autosize minRows={2} maxRows={8} value={d.description}
         onChange={(e) => change({ description: e.target.value })} />
+      <NumberInput label="Taux horaire (facturation)" w={{ base: '100%', sm: 260 }} min={0} decimalScale={2} suffix=" €/h" hideControls
+        placeholder={projectRate != null ? `Projet : ${projectRate} €/h` : 'Non facturé'}
+        value={d.hourlyRate} onChange={(v) => change({ hourlyRate: v })} />
       {withTimes && (
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
           <DateTimePicker label="Début" value={d.start || null} valueFormat="ddd DD MMM YYYY · HH:mm" timePickerProps={{ format: '24h', withDropdown: true }}
