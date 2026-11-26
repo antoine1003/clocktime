@@ -143,29 +143,43 @@ export default async function entriesRoutes(app) {
     if (from) { conds.push('e.start_time >= ?'); params.push(toSql(from)); }
     const where = conds.join(' AND ');
 
-    const [rows] = await pool.query(
-      `SELECT e.title, e.project_id, p.name AS project_name, p.color AS project_color,
+    // Mode paginé (écran Tâches) : ?paged=1&limit=&offset=&sort=. Sans paged, liste complète (autocomplétion).
+    const paged = req.query.paged === '1';
+    const limit = paged ? Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200) : 1000;
+    const offset = paged ? Math.max(parseInt(req.query.offset, 10) || 0, 0) : 0;
+    const ORDER = {
+      recent: 'last_start DESC, e.title, e.project_id',
+      time: 'total_seconds DESC, e.title, e.project_id',
+      name: 'e.title ASC, e.project_id',
+    };
+    const order = ORDER[req.query.sort] || ORDER.recent;
+    const secExpr = 'TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP()))';
+    const groupSql = `SELECT e.title, e.project_id, p.name AS project_name, p.color AS project_color,
               COUNT(*) AS sessions,
-              SUM(TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP()))) AS total_seconds,
-              SUM(TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP())) * COALESCE(e.hourly_rate, p.hourly_rate, 0) / 3600) AS total_amount,
+              SUM(${secExpr}) AS total_seconds,
+              SUM(${secExpr} * COALESCE(e.hourly_rate, p.hourly_rate, 0) / 3600) AS total_amount,
               MIN(e.start_time) AS first_start, MAX(e.start_time) AS last_start,
               MAX(e.end_time IS NULL) AS running
        FROM entries e LEFT JOIN projects p ON p.id = e.project_id
        WHERE ${where}
-       GROUP BY e.title, e.project_id, p.name, p.color
-       ORDER BY last_start DESC LIMIT 1000`,
-      params,
-    );
-    const [tagRows] = await pool.query(
-      `SELECT e.title, e.project_id, GROUP_CONCAT(DISTINCT t.name ORDER BY t.name SEPARATOR '\n') AS tags
-       FROM entries e LEFT JOIN projects p ON p.id = e.project_id
-       JOIN entry_tags et ON et.entry_id = e.id JOIN tags t ON t.id = et.tag_id
-       WHERE ${where} GROUP BY e.title, e.project_id`,
-      params,
-    );
+       GROUP BY e.title, e.project_id, p.name, p.color`;
+    const [rows] = await pool.query(`${groupSql} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params);
+
+    // Tags uniquement pour les tâches de la page
+    let tagRows = [];
+    if (rows.length) {
+      const pairs = rows.map(() => '(e.title = ? AND e.project_id <=> ?)').join(' OR ');
+      const pairParams = rows.flatMap((r) => [r.title, r.project_id]);
+      [tagRows] = await pool.query(
+        `SELECT e.title, e.project_id, GROUP_CONCAT(DISTINCT t.name ORDER BY t.name SEPARATOR '\n') AS tags
+         FROM entries e JOIN entry_tags et ON et.entry_id = e.id JOIN tags t ON t.id = et.tag_id
+         WHERE (${pairs}) GROUP BY e.title, e.project_id`,
+        pairParams,
+      );
+    }
     const key = (t, pid) => `${String(t).toLowerCase()}|${pid ?? ''}`;
     const tagMap = new Map(tagRows.map((r) => [key(r.title, r.project_id), r.tags.split('\n')]));
-    return rows.map((r) => ({
+    const items = rows.map((r) => ({
       title: r.title,
       projectId: r.project_id,
       projectName: r.project_name,
@@ -178,6 +192,19 @@ export default async function entriesRoutes(app) {
       running: !!Number(r.running),
       tags: tagMap.get(key(r.title, r.project_id)) || [],
     }));
+    if (!paged) return items;
+
+    // Totaux sur l'ensemble du filtre (pas seulement la page affichée)
+    const [[t]] = await pool.query(
+      `SELECT COUNT(*) AS tasks, COALESCE(SUM(sessions), 0) AS sessions, COALESCE(SUM(total_seconds), 0) AS seconds, COALESCE(SUM(total_amount), 0) AS amount
+       FROM (${groupSql}) g`,
+      params,
+    );
+    return {
+      items,
+      total: Number(t.tasks),
+      totals: { sessions: Number(t.sessions), seconds: Number(t.seconds), amount: Number(t.amount) },
+    };
   });
 
   // Démarre un chrono immédiatement (les champs sont facultatifs et modifiables ensuite)

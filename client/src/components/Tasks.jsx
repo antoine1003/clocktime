@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
   ActionIcon, Badge, ColorSwatch, Group, Loader, Modal, Paper, Select, SegmentedControl, Stack, Table,
-  Text, TextInput, Tooltip, Button,
+  Pagination, Text, TextInput, Button,
 } from '@mantine/core';
 import { IconExternalLink, IconPencil, IconPlayerPlayFilled, IconSearch } from '@tabler/icons-react';
 import { api } from '../api.js';
@@ -59,36 +59,67 @@ function Sessions({ task, version, projects, allTags, onSave, onDelete }) {
   );
 }
 
+const Row = memo(function Row({ t, k, isOpen, showAmount, onToggle, onStart }) {
+  return (
+    <Table.Tr style={{ cursor: 'pointer' }} onClick={() => onToggle(k)}>
+      <Table.Td>
+        <Group gap={8} wrap="nowrap">
+          <Text fw={500}>{t.title}</Text>
+          {t.running && <Badge size="xs" color="red" variant="light">en cours</Badge>}
+        </Group>
+      </Table.Td>
+      <Table.Td visibleFrom="sm">
+        {t.projectName ? <Group gap={6} wrap="nowrap"><ColorSwatch color={t.projectColor} size={11} /><Text size="sm">{t.projectName}</Text></Group> : <Text size="sm" c="dimmed">—</Text>}
+      </Table.Td>
+      <Table.Td visibleFrom="md"><Group gap={4}>{t.tags.map((x) => <Badge key={x} size="xs" variant="light" tt="none">{x}</Badge>)}</Group></Table.Td>
+      <Table.Td ta="right">{t.sessions}</Table.Td>
+      <Table.Td visibleFrom="md"><Text size="sm" c="dimmed">{fmtDate(t.firstStart)}</Text></Table.Td>
+      <Table.Td visibleFrom="sm"><Text size="sm" c="dimmed">{fmtDate(t.lastStart)}</Text></Table.Td>
+      <Table.Td ta="right"><Text fw={700} ff="monospace">{fmtHM(t.totalSeconds)}</Text></Table.Td>
+      {showAmount && <Table.Td ta="right" visibleFrom="sm"><Text size="sm">{t.totalAmount > 0 ? fmtMoney(t.totalAmount) : '—'}</Text></Table.Td>}
+      <Table.Td onClick={(e) => e.stopPropagation()}>
+        <ActionIcon variant="subtle" aria-label="Reprendre cette tâche" title="Reprendre cette tâche" onClick={() => onStart({ title: t.title, projectId: t.projectId, tags: t.tags })}>
+          <IconPlayerPlayFilled size={17} />
+        </ActionIcon>
+      </Table.Td>
+    </Table.Tr>
+  );
+});
+
 export default function Tasks({ version, projects, allTags, onStart, onSave, onDelete }) {
   const [q, setQ] = useState('');
   const [dq] = useDebouncedValue(q, 250);
   const [projectId, setProjectId] = useState(null);
   const [period, setPeriod] = useState('all');
   const [sort, setSort] = useState('recent');
-  const [tasks, setTasks] = useState(null);
+  const [pageSize, setPageSize] = useState('50');
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null); // { items, total, totals } ; conservé pendant le rechargement
   const [open, setOpen] = useState(null);
 
+  // Retour page 1 quand un filtre change
+  useEffect(() => { setPage(1); setOpen(null); }, [dq, projectId, period, sort, pageSize]);
+
+  const reqId = useRef(0);
   useEffect(() => {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ paged: '1', sort, limit: pageSize, offset: String((page - 1) * Number(pageSize)) });
     if (dq.trim()) params.set('q', dq.trim());
     if (projectId) params.set('projectId', projectId);
     const from = PERIODS[period][1]();
     if (from) params.set('from', from.toISOString());
-    let cancelled = false;
-    api.get(`/tasks?${params}`).then((t) => !cancelled && setTasks(t)).catch(() => {});
-    return () => { cancelled = true; };
-  }, [dq, projectId, period, version]);
+    const id = ++reqId.current;
+    api.get(`/tasks?${params}`).then((d) => {
+      if (id !== reqId.current) return;
+      // Dernière page vidée (suppression…) : on recule d'une page
+      if (!d.items.length && d.total > 0 && page > 1) setPage(Math.ceil(d.total / Number(pageSize)));
+      else setData(d);
+    }).catch(() => {});
+  }, [dq, projectId, period, sort, pageSize, page, version]);
 
-  const rows = useMemo(() => {
-    const list = [...(tasks || [])];
-    if (sort === 'time') list.sort((a, b) => b.totalSeconds - a.totalSeconds);
-    if (sort === 'name') list.sort((a, b) => a.title.localeCompare(b.title, 'fr'));
-    return list;
-  }, [tasks, sort]);
-
-  const total = rows.reduce((s, t) => s + t.totalSeconds, 0);
-  const totalAmount = rows.reduce((s, t) => s + (t.totalAmount || 0), 0);
-  const sessionsCount = rows.reduce((s, t) => s + t.sessions, 0);
+  const toggle = useCallback((k) => setOpen((o) => (o === k ? null : k)), []);
+  const rows = data?.items || [];
+  const pages = Math.max(1, Math.ceil((data?.total || 0) / Number(pageSize)));
+  const totalAmount = data?.totals.amount || 0;
 
   return (
     <Stack gap="md">
@@ -106,8 +137,8 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
             data={[{ value: 'recent', label: 'Plus récentes' }, { value: 'time', label: 'Temps total' }, { value: 'name', label: 'Nom' }]} />
         </Group>
         <Group mt="md" gap="xl">
-          <Text size="sm" c="dimmed">{rows.length} tâche{rows.length > 1 ? 's' : ''} · {sessionsCount} session{sessionsCount > 1 ? 's' : ''}</Text>
-          <Text size="sm" fw={700}>Total : {fmtHM(total)}</Text>
+          <Text size="sm" c="dimmed">{data?.total ?? 0} tâche{(data?.total ?? 0) > 1 ? 's' : ''} · {data?.totals.sessions ?? 0} session{(data?.totals.sessions ?? 0) > 1 ? 's' : ''}</Text>
+          <Text size="sm" fw={700}>Total : {fmtHM(data?.totals.seconds ?? 0)}</Text>
           {totalAmount > 0 && <Text size="sm" fw={700}>Montant : {fmtMoney(totalAmount)}</Text>}
         </Group>
       </Paper>
@@ -133,30 +164,7 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
               const isOpen = open === k;
               return (
                 <Fragment key={k}>
-                  <Table.Tr style={{ cursor: 'pointer' }} onClick={() => setOpen(isOpen ? null : k)}>
-                    <Table.Td>
-                      <Group gap={8} wrap="nowrap">
-                        <Text fw={500}>{t.title}</Text>
-                        {t.running && <Badge size="xs" color="red" variant="light">en cours</Badge>}
-                      </Group>
-                    </Table.Td>
-                    <Table.Td visibleFrom="sm">
-                      {t.projectName ? <Group gap={6} wrap="nowrap"><ColorSwatch color={t.projectColor} size={11} /><Text size="sm">{t.projectName}</Text></Group> : <Text size="sm" c="dimmed">—</Text>}
-                    </Table.Td>
-                    <Table.Td visibleFrom="md"><Group gap={4}>{t.tags.map((x) => <Badge key={x} size="xs" variant="light" tt="none">{x}</Badge>)}</Group></Table.Td>
-                    <Table.Td ta="right">{t.sessions}</Table.Td>
-                    <Table.Td visibleFrom="md"><Text size="sm" c="dimmed">{fmtDate(t.firstStart)}</Text></Table.Td>
-                    <Table.Td visibleFrom="sm"><Text size="sm" c="dimmed">{fmtDate(t.lastStart)}</Text></Table.Td>
-                    <Table.Td ta="right"><Text fw={700} ff="monospace">{fmtHM(t.totalSeconds)}</Text></Table.Td>
-                    {totalAmount > 0 && <Table.Td ta="right" visibleFrom="sm"><Text size="sm">{t.totalAmount > 0 ? fmtMoney(t.totalAmount) : '—'}</Text></Table.Td>}
-                    <Table.Td onClick={(e) => e.stopPropagation()}>
-                      <Tooltip label="Reprendre cette tâche">
-                        <ActionIcon variant="subtle" aria-label="Reprendre" onClick={() => onStart({ title: t.title, projectId: t.projectId, tags: t.tags })}>
-                          <IconPlayerPlayFilled size={17} />
-                        </ActionIcon>
-                      </Tooltip>
-                    </Table.Td>
-                  </Table.Tr>
+                  <Row t={t} k={k} isOpen={isOpen} showAmount={totalAmount > 0} onToggle={toggle} onStart={onStart} />
                   {isOpen && (
                     <Table.Tr>
                       <Table.Td colSpan={9} p={0} style={{ background: 'var(--mantine-color-default-hover)' }}>
@@ -167,12 +175,22 @@ export default function Tasks({ version, projects, allTags, onStart, onSave, onD
                 </Fragment>
               );
             })}
-            {tasks && !rows.length && (
+            {data && !rows.length && (
               <Table.Tr><Table.Td colSpan={9}><Text c="dimmed" ta="center" py="lg">Aucune tâche trouvée.</Text></Table.Td></Table.Tr>
             )}
           </Table.Tbody>
         </Table>
       </Paper>
+
+      {(data?.total || 0) > 0 && (
+        <Group justify="space-between">
+          <Group gap="xs">
+            <Text size="sm" c="dimmed">Lignes par page</Text>
+            <Select w={80} size="xs" value={pageSize} onChange={setPageSize} allowDeselect={false} data={['25', '50', '100', '200']} />
+          </Group>
+          {pages > 1 && <Pagination value={page} onChange={setPage} total={pages} siblings={1} withEdges />}
+        </Group>
+      )}
     </Stack>
   );
 }
