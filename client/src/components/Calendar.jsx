@@ -1,0 +1,151 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import FullCalendar from '@fullcalendar/react';
+import dayGridPlugin from '@fullcalendar/daygrid';
+import timeGridPlugin from '@fullcalendar/timegrid';
+import interactionPlugin from '@fullcalendar/interaction';
+import frLocale from '@fullcalendar/core/locales/fr';
+import { Button, Group, Modal, Paper, Text } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { IconTrash } from '@tabler/icons-react';
+import { api } from '../api.js';
+import EntryForm from './EntryForm.jsx';
+import NewEntryForm from './NewEntryModal.jsx';
+import { fmtHM, safeUrl, seconds, secondsByDay, dayKey } from '../utils.js';
+
+export default function Calendar({ version, projects, allTags, onSave, onCreate, onDelete }) {
+  const [range, setRange] = useState(null);
+  const [entries, setEntries] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [newRange, setNewRange] = useState(null); // plage choisie pour une saisie rétroactive
+  const [tick, setTick] = useState(Date.now());
+  const calRef = useRef(null);
+
+  useEffect(() => { const id = setInterval(() => setTick(Date.now()), 30000); return () => clearInterval(id); }, []);
+
+  useEffect(() => {
+    if (!range) return;
+    let cancelled = false;
+    api.get(`/entries?from=${range.start}&to=${range.end}`).then((e) => !cancelled && setEntries(e)).catch(() => {});
+    return () => { cancelled = true; };
+  }, [range, version]);
+
+  const events = useMemo(
+    () => entries.map((e) => {
+      const color = e.projectColor || '#868e96';
+      return {
+        id: String(e.id),
+        title: e.title || '(sans titre)',
+        start: e.start,
+        end: e.end || new Date(tick).toISOString(),
+        backgroundColor: color,
+        borderColor: color,
+        editable: !!e.end, // le chrono en cours ne se déplace pas
+        extendedProps: { entry: e },
+      };
+    }),
+    [entries, tick],
+  );
+
+  const totals = useMemo(() => secondsByDay(entries, tick), [entries, tick]);
+
+  const wrapChange = (fn) => async (info) => {
+    try { await fn(info); } catch (e) { info.revert(); notifications.show({ color: 'red', message: e.message }); }
+  };
+  const move = wrapChange((info) => onSave(Number(info.event.id), { start: info.event.start.toISOString(), end: info.event.end.toISOString() }));
+
+  // Sélection d'une plage vide : on ouvre la saisie rétroactive (autocomplete des tâches existantes)
+  const create = (arg) => {
+    let { start, end } = arg;
+    if (arg.allDay) { // clic dans la vue mois : créneau 9h-10h par défaut
+      start = new Date(start); start.setHours(9, 0, 0, 0);
+      end = new Date(start); end.setHours(10);
+    }
+    setNewRange({ start, end });
+  };
+  const closeNew = () => { setNewRange(null); calRef.current?.getApi().unselect(); };
+
+  return (
+    <Paper withBorder radius="lg" p="md" className="calendar-wrap">
+      <FullCalendar
+        ref={calRef}
+        plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+        locales={[frLocale]}
+        locale="fr"
+        firstDay={1}
+        initialView="timeGridWeek"
+        headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' }}
+        height="calc(100vh - 150px)"
+        allDaySlot={false}
+        nowIndicator
+        selectable
+        selectMirror
+        editable
+        eventStartEditable
+        eventDurationEditable
+        eventResizableFromStart
+        snapDuration="00:05:00"
+        slotDuration="00:30:00"
+        slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
+        eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
+        scrollTime="07:00:00"
+        dayMaxEvents={4}
+        events={events}
+        datesSet={(arg) => {
+          const start = arg.start.toISOString();
+          const end = arg.end.toISOString();
+          setRange((prev) => (prev && prev.start === start && prev.end === end ? prev : { start, end }));
+        }}
+        select={create}
+        eventClick={(info) => setSelected(info.event.extendedProps.entry)}
+        eventDrop={move}
+        eventResize={move}
+        dayHeaderContent={(arg) => {
+          if (arg.view.type === 'dayGridMonth') return arg.text;
+          const t = totals.get(dayKey(arg.date.toISOString()));
+          return (
+            <div className="fc-day-head">
+              <div>{arg.text}</div>
+              {t ? <div className="fc-day-total">{fmtHM(t)}</div> : null}
+            </div>
+          );
+        }}
+        eventContent={(arg) => {
+          const e = arg.event.extendedProps.entry;
+          // Bloc fantôme affiché pendant la sélection d'une plage : pas encore d'entrée
+          if (!e) return <div className="fc-ev"><div className="fc-ev-title">{arg.timeText}</div></div>;
+          return (
+            <div className="fc-ev">
+              <div className="fc-ev-title">{arg.event.title}</div>
+              {arg.view.type !== 'dayGridMonth' && (
+                <>
+                  {e.projectName && <div className="fc-ev-sub">{e.projectName}</div>}
+                  <div className="fc-ev-sub">{fmtHM(seconds(e, tick))}{e.end ? '' : ' · en cours'}</div>
+                </>
+              )}
+              {arg.view.type === 'dayGridMonth' && <div className="fc-ev-sub">{fmtHM(seconds(e, tick))}</div>}
+            </div>
+          );
+        }}
+      />
+      <Modal opened={!!newRange} onClose={closeNew} size="lg" title={<Text fw={700}>Nouvelle entrée de temps</Text>}>
+        {newRange && (
+          <NewEntryForm key={newRange.start.getTime()} range={newRange} projects={projects} allTags={allTags} onCancel={closeNew}
+            onCreate={async (payload) => { await onCreate(payload); closeNew(); }} />
+        )}
+      </Modal>
+      <Modal opened={!!selected} onClose={() => setSelected(null)} size="lg" title={<Text fw={700}>Entrée de temps</Text>}>
+        {selected && (
+          <>
+            <EntryForm key={selected.id} entry={selected} projects={projects} allTags={allTags} withTimes autoFocusTitle
+              onSave={(p) => onSave(selected.id, p)} />
+            <Group justify="space-between" mt="md">
+              <Button color="red" variant="subtle" leftSection={<IconTrash size={16} />}
+                onClick={() => { onDelete(selected.id); setSelected(null); }}>Supprimer</Button>
+              <Button onClick={() => setSelected(null)}>Fermer</Button>
+            </Group>
+          </>
+        )}
+      </Modal>
+    </Paper>
+  );
+}

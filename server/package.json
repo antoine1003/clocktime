@@ -1,0 +1,22 @@
+{
+  "name": "clocktime-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch --env-file=../.env src/index.js"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/jwt": "^10.2.9",
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^10.1.12",
+    "bcryptjs": "^3.0.3",
+    "csv-parse": "^7.0.3",
+    "fastify": "^5.12.8",
+    "luxon": "^3.7.2",
+    "mysql2": "^3.24.6"
+  }
+}

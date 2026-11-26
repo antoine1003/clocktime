@@ -1,0 +1,17 @@
+# Dépendances et builds
+node_modules/
+dist/
+server/public/
+
+# Secrets : ne jamais commiter (seul .env.example est versionné)
+.env
+.env.*
+!.env.example
+
+# Divers
+*.log
+*.tar
+*.sql
+.DS_Store
+.idea/
+.vscode/

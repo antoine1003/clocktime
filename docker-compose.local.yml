@@ -1,0 +1,43 @@
+# ⚠️ POUR LE DÉVELOPPEMENT LOCAL UNIQUEMENT : les mots de passe ci-dessous sont volontairement
+# faibles et publics. Ne jamais utiliser ce fichier en production (voir docker-compose.yml / .env).
+# Test en local sur ton PC : http://localhost:3000 (sans HTTPS, sans Caddy)
+# Lancer :  docker compose -f docker-compose.local.yml up --build
+services:
+  db:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: clocktime
+      MYSQL_USER: clocktime
+      MYSQL_PASSWORD: clocktime
+    volumes:
+      - db_local:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: db
+      DB_NAME: clocktime
+      DB_USER: clocktime
+      DB_PASSWORD: clocktime
+      JWT_SECRET: local-dev-secret
+      ADMIN_EMAIL: admin@clocktime.local
+      ADMIN_PASSWORD: admin1234
+      COOKIE_SECURE: "false"
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      REMINDER_AFTER_HOURS: ${REMINDER_AFTER_HOURS:-3}
+      REMINDER_REPEAT_HOURS: ${REMINDER_REPEAT_HOURS:-2}
+      APP_URL: ${APP_URL:-}
+volumes:
+  db_local:

@@ -1,0 +1,35 @@
+body { margin: 0; }
+.live-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--mantine-color-red-6); animation: pulse 1.4s infinite; flex: 0 0 auto; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (max-width: 700px) { .nav-label { display: none; } .app-nav { order: 3; width: 100%; } }
+
+/* ---- FullCalendar : thème clair/sombre aligné sur Mantine ---- */
+.calendar-wrap .fc {
+  --fc-page-bg-color: transparent;
+  --fc-border-color: var(--mantine-color-default-border);
+  --fc-neutral-bg-color: var(--mantine-color-default-hover);
+  --fc-today-bg-color: light-dark(var(--mantine-color-indigo-0), rgba(99, 102, 241, .12));
+  --fc-now-indicator-color: var(--mantine-color-red-6);
+  --fc-event-text-color: #fff;
+  --fc-button-bg-color: var(--mantine-color-default);
+  --fc-button-border-color: var(--mantine-color-default-border);
+  --fc-button-text-color: var(--mantine-color-text);
+  --fc-button-hover-bg-color: var(--mantine-color-default-hover);
+  --fc-button-hover-border-color: var(--mantine-color-default-border);
+  --fc-button-active-bg-color: var(--mantine-color-indigo-filled);
+  --fc-button-active-border-color: var(--mantine-color-indigo-filled);
+  color: var(--mantine-color-text);
+  font-family: inherit;
+}
+.calendar-wrap .fc .fc-toolbar-title { font-size: 1.15rem; font-weight: 700; text-transform: capitalize; }
+.calendar-wrap .fc .fc-button { font-size: .85rem; text-transform: capitalize; box-shadow: none !important; }
+.calendar-wrap .fc .fc-button-active { color: #fff; }
+.calendar-wrap .fc .fc-col-header-cell { padding: 6px 0; text-transform: capitalize; }
+.calendar-wrap .fc a { color: inherit; text-decoration: none; }
+.fc-day-head { line-height: 1.25; }
+.fc-day-total { font-size: .75rem; font-weight: 700; color: var(--mantine-color-indigo-filled); }
+.calendar-wrap .fc .fc-event { border-radius: 6px; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); cursor: pointer; }
+.fc-ev { padding: 1px 4px; overflow: hidden; line-height: 1.25; }
+.fc-ev-title { font-weight: 600; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-ev-sub { font-size: .7rem; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-wrap .fc-daygrid-event .fc-ev { display: flex; gap: 6px; }

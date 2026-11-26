@@ -1,0 +1,12 @@
+# À copier dans /etc/apache2/sites-available/clocktime.conf (remplace le domaine)
+<VirtualHost *:80>
+    ServerName clocktime.mondomaine.fr
+
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+    ProxyPass / http://127.0.0.1:3000/
+    ProxyPassReverse / http://127.0.0.1:3000/
+
+    ErrorLog ${APACHE_LOG_DIR}/clocktime-error.log
+    CustomLog ${APACHE_LOG_DIR}/clocktime-access.log combined
+</VirtualHost>
