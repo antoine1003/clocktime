@@ -39,6 +39,13 @@ export const dayLabel = (key) => {
   return date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 
+// Saisie d'heures (NumberInput) -> nombre, null si vide, undefined si saisie incomplète (« 1, »)
+export const hoursValue = (v) => {
+  if (v === '' || v == null) return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
+};
+
 export const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
 
 export function useNow(active = true) {

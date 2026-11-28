@@ -29,6 +29,22 @@ export async function setEntryTags(conn, entryId, names) {
   if (ids.length) await conn.query('INSERT IGNORE INTO entry_tags (entry_id, tag_id) VALUES ?', [ids.map((t) => [entryId, t])]);
 }
 
+// Estimation d'un ticket (titre + projet) : partagée par toutes ses sessions. null = suppression.
+export function parseEstimate(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || n > 9999) throw bad('Estimation invalide (heures, entre 0 et 9999)');
+  return Math.round(n * 100) / 100;
+}
+
+export async function setTaskEstimate(conn, title, projectId, hours) {
+  const t = String(title ?? '').slice(0, 255);
+  if (!t.trim()) return; // pas de ticket sans titre
+  const key = projectId ? Number(projectId) : 0;
+  if (hours == null) await conn.query('DELETE FROM task_estimates WHERE title = ? AND project_id = ?', [t, key]);
+  else await conn.query('INSERT INTO task_estimates (title, project_id, hours) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE hours = VALUES(hours)', [t, key, hours]);
+}
+
 const serialize = (r, tags) => ({
   id: r.id,
   title: r.title,
@@ -39,6 +55,7 @@ const serialize = (r, tags) => ({
   projectColor: r.project_color || null,
   hourlyRate: rateOut(r.hourly_rate),
   projectRate: rateOut(r.project_rate),
+  estimateHours: r.estimate_hours == null ? null : Number(r.estimate_hours),
   start: toIso(r.start_time),
   end: toIso(r.end_time),
   tags: tags || [],
@@ -46,8 +63,9 @@ const serialize = (r, tags) => ({
 
 async function loadEntries(where, params, limit = 5000) {
   const [rows] = await pool.query(
-    `SELECT e.*, p.name AS project_name, p.color AS project_color, p.hourly_rate AS project_rate
+    `SELECT e.*, p.name AS project_name, p.color AS project_color, p.hourly_rate AS project_rate, te.hours AS estimate_hours
      FROM entries e LEFT JOIN projects p ON p.id = e.project_id
+     LEFT JOIN task_estimates te ON te.title = e.title AND te.project_id = COALESCE(e.project_id, 0)
      WHERE ${where} ORDER BY e.start_time DESC LIMIT ${Number(limit)}`,
     params,
   );
@@ -129,7 +147,7 @@ export default async function entriesRoutes(app) {
 
   // Tâches = entrées regroupées par (titre, projet) : temps cumulé sur toutes les sessions
   app.get('/tasks', async (req) => {
-    const { q, projectId, from } = req.query;
+    const { q, projectId, from, to } = req.query;
     const conds = ["e.title <> ''"];
     const params = [];
     if (q && q.trim()) {
@@ -140,8 +158,12 @@ export default async function entriesRoutes(app) {
     }
     if (projectId === 'none') conds.push('e.project_id IS NULL');
     else if (projectId) { conds.push('e.project_id = ?'); params.push(Number(projectId)); }
-    if (from) { conds.push('e.start_time >= ?'); params.push(toSql(from)); }
     const where = conds.join(' AND ');
+    // Période : un ticket appartient à la période de sa DERNIÈRE session, avec tout son temps
+    const having = [];
+    if (from) { having.push('MAX(e.start_time) >= ?'); params.push(toSql(from)); }
+    if (to) { having.push('MAX(e.start_time) < ?'); params.push(toSql(to)); }
+    const havingSql = having.length ? `HAVING ${having.join(' AND ')}` : '';
 
     // Mode paginé (écran Tâches) : ?paged=1&limit=&offset=&sort=. Sans paged, liste complète (autocomplétion).
     const paged = req.query.paged === '1';
@@ -151,19 +173,27 @@ export default async function entriesRoutes(app) {
     const SORT = {
       title: 'e.title', project: 'project_name', sessions: 'sessions', first: 'first_start',
       last: 'last_start', time: 'total_seconds', amount: 'total_amount',
+      estimate: 'estimate_hours', variance: 'variance_ratio',
     };
     const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
-    const order = `${SORT[req.query.sort] || SORT.last} ${dir}, e.title ASC, e.project_id`;
+    const sortKey = SORT[req.query.sort] ? req.query.sort : 'last';
+    // Tickets sans estimation toujours en fin de liste quand on trie par estimation / écart
+    const nullsLast = sortKey === 'estimate' || sortKey === 'variance' ? 'estimate_hours IS NULL, ' : '';
+    const order = `${nullsLast}${SORT[sortKey]} ${dir}, e.title ASC, e.project_id`;
     const secExpr = 'TIMESTAMPDIFF(SECOND, e.start_time, COALESCE(e.end_time, UTC_TIMESTAMP()))';
     const groupSql = `SELECT e.title, e.project_id, p.name AS project_name, p.color AS project_color,
               COUNT(*) AS sessions,
               SUM(${secExpr}) AS total_seconds,
               SUM(${secExpr} * COALESCE(e.hourly_rate, p.hourly_rate, 0) / 3600) AS total_amount,
               MIN(e.start_time) AS first_start, MAX(e.start_time) AS last_start,
-              MAX(e.end_time IS NULL) AS running
+              MAX(e.end_time IS NULL) AS running,
+              MAX(te.hours) AS estimate_hours,
+              SUM(${secExpr}) / (MAX(te.hours) * 3600) AS variance_ratio
        FROM entries e LEFT JOIN projects p ON p.id = e.project_id
+       LEFT JOIN task_estimates te ON te.title = e.title AND te.project_id = COALESCE(e.project_id, 0)
        WHERE ${where}
-       GROUP BY e.title, e.project_id, p.name, p.color`;
+       GROUP BY e.title, e.project_id, p.name, p.color
+       ${havingSql}`;
     const [rows] = await pool.query(`${groupSql} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params);
 
     // Tags uniquement pour les tâches de la page
@@ -191,21 +221,41 @@ export default async function entriesRoutes(app) {
       firstStart: toIso(r.first_start),
       lastStart: toIso(r.last_start),
       running: !!Number(r.running),
+      estimateHours: r.estimate_hours == null ? null : Number(r.estimate_hours),
       tags: tagMap.get(key(r.title, r.project_id)) || [],
     }));
     if (!paged) return items;
 
     // Totaux sur l'ensemble du filtre (pas seulement la page affichée)
     const [[t]] = await pool.query(
-      `SELECT COUNT(*) AS tasks, COALESCE(SUM(sessions), 0) AS sessions, COALESCE(SUM(total_seconds), 0) AS seconds, COALESCE(SUM(total_amount), 0) AS amount
+      `SELECT COUNT(*) AS tasks, COALESCE(SUM(sessions), 0) AS sessions, COALESCE(SUM(total_seconds), 0) AS seconds, COALESCE(SUM(total_amount), 0) AS amount,
+              COALESCE(SUM(estimate_hours * 3600), 0) AS est_seconds,
+              COALESCE(SUM(CASE WHEN estimate_hours IS NULL THEN 0 ELSE total_seconds END), 0) AS est_spent,
+              COUNT(estimate_hours) AS est_tasks
        FROM (${groupSql}) g`,
       params,
     );
     return {
       items,
       total: Number(t.tasks),
-      totals: { sessions: Number(t.sessions), seconds: Number(t.seconds), amount: Number(t.amount) },
+      totals: {
+        sessions: Number(t.sessions), seconds: Number(t.seconds), amount: Number(t.amount),
+        // Bilan d'estimation : uniquement les tickets estimés
+        estimatedTasks: Number(t.est_tasks), estimatedSeconds: Number(t.est_seconds), estimatedSpentSeconds: Number(t.est_spent),
+      },
     };
+  });
+
+  // Estimation d'un ticket (titre + projet), partagée par toutes ses sessions. hours vide = suppression.
+  app.put('/tasks/estimate', async (req) => {
+    const body = req.body || {};
+    const title = String(body.title ?? '').slice(0, 255);
+    if (!title.trim()) throw bad('Titre requis');
+    const projectKey = body.projectId ? Number(body.projectId) : 0;
+    if (!Number.isInteger(projectKey) || projectKey < 0) throw bad('Projet invalide');
+    const hours = parseEstimate(body.hours);
+    await setTaskEstimate(pool, title, projectKey, hours);
+    return { estimateHours: hours };
   });
 
   // Démarre un chrono immédiatement (les champs sont facultatifs et modifiables ensuite)
@@ -225,6 +275,7 @@ export default async function entriesRoutes(app) {
         [fields.title, fields.description ?? null, fields.url ?? null, fields.project_id ?? null, fields.hourly_rate ?? null, customStart],
       );
       if (body.tags) await setEntryTags(conn, res.insertId, body.tags);
+      if (body.estimateHours !== undefined) await setTaskEstimate(conn, fields.title, fields.project_id, parseEstimate(body.estimateHours));
       return res.insertId;
     });
     return loadOne(id);
@@ -244,6 +295,7 @@ export default async function entriesRoutes(app) {
         [fields.title, fields.description ?? null, fields.url ?? null, fields.project_id ?? null, fields.hourly_rate ?? null, start, end],
       );
       if (body.tags) await setEntryTags(conn, res.insertId, body.tags);
+      if (body.estimateHours !== undefined) await setTaskEstimate(conn, fields.title, fields.project_id, parseEstimate(body.estimateHours));
       return res.insertId;
     });
     return loadOne(id);
@@ -298,10 +350,12 @@ export default async function entriesRoutes(app) {
       }
       if (body.tags !== undefined) await setEntryTags(conn, req.params.id, body.tags);
       const [chk] = await conn.query(
-        'SELECT start_time, end_time, start_time > UTC_TIMESTAMP() + INTERVAL 1 MINUTE AS in_future FROM entries WHERE id = ?',
+        'SELECT title, project_id, start_time, end_time, start_time > UTC_TIMESTAMP() + INTERVAL 1 MINUTE AS in_future FROM entries WHERE id = ?',
         [req.params.id],
       );
       if (!chk.length) throw bad('Introuvable', 404);
+      // Estimation du ticket auquel appartient la session (après un éventuel changement de titre/projet)
+      if (body.estimateHours !== undefined) await setTaskEstimate(conn, chk[0].title, chk[0].project_id, parseEstimate(body.estimateHours));
       if (!chk[0].end_time && Number(chk[0].in_future)) throw bad('Le début ne peut pas être dans le futur');
       if (chk[0].end_time && chk[0].end_time < chk[0].start_time) throw bad('La fin doit être après le début');
     });

@@ -53,6 +53,14 @@ const SCHEMA = [
     CONSTRAINT fk_et_entry FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE,
     CONSTRAINT fk_et_tag FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // Estimation d'un ticket (= toutes les sessions de même titre + projet). project_id 0 = sans projet.
+  `CREATE TABLE IF NOT EXISTS task_estimates (
+    title VARCHAR(255) NOT NULL,
+    project_id INT UNSIGNED NOT NULL DEFAULT 0,
+    hours DECIMAL(6,2) NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (title, project_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
 export async function waitForDb(retries = 40) {

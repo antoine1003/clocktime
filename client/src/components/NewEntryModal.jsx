@@ -5,7 +5,8 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconPlus } from '@tabler/icons-react';
 import { api } from '../api.js';
-import { fmtHM, fromLocalInput, toLocalInput } from '../utils.js';
+import { EstimateLabel } from './EntryForm.jsx';
+import { fmtHM, fromLocalInput, hoursValue, toLocalInput } from '../utils.js';
 
 const keyOf = (t) => `${t.title.toLowerCase()}|${t.projectId ?? ''}`;
 
@@ -18,6 +19,8 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
   const [url, setUrl] = useState('');
   const [description, setDescription] = useState('');
   const [hourlyRate, setHourlyRate] = useState('');
+  const [estimate, setEstimate] = useState('');
+  const [estTouched, setEstTouched] = useState(false);
   const [start, setStart] = useState(toLocalInput(range.start.toISOString()));
   const [end, setEnd] = useState(toLocalInput(range.end.toISOString()));
   const [existing, setExisting] = useState(null);
@@ -45,6 +48,7 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
     setExisting(t);
     setProjectId(t.projectId ? String(t.projectId) : '');
     setTags(t.tags);
+    if (!estTouched) setEstimate(t.estimateHours ?? '');
     api.get(`/entries?title=${encodeURIComponent(t.title)}&projectId=${t.projectId ?? 'none'}`)
       .then((es) => { if (es[0]?.url) setUrl((prev) => prev || es[0].url); if (es[0]?.hourlyRate != null) setHourlyRate(es[0].hourlyRate); }).catch(() => {});
   };
@@ -55,7 +59,8 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
     if (invalid) return;
     setBusy(true);
     try {
-      await onCreate({ start: fromLocalInput(start), end: fromLocalInput(end), title: title.trim(), projectId: projectId || null, tags, url, description, hourlyRate: hourlyRate === '' ? null : hourlyRate });
+      await onCreate({ start: fromLocalInput(start), end: fromLocalInput(end), title: title.trim(), projectId: projectId || null, tags, url, description, hourlyRate: hourlyRate === '' ? null : hourlyRate,
+        ...(estTouched && hoursValue(estimate) !== undefined ? { estimateHours: hoursValue(estimate) } : {}) });
     } catch (e) {
       notifications.show({ color: 'red', message: e.message });
       setBusy(false);
@@ -127,9 +132,14 @@ export default function NewEntryForm({ range, projects, allTags, onCreate, onCan
       </SimpleGrid>
       <TagsInput label="Tags" placeholder="Tags (Entrée pour valider)" data={allTags.map((t) => t.name)} value={tags} onChange={setTags} splitChars={[',']} />
       <Textarea label="Description" autosize minRows={2} maxRows={6} value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
-      <NumberInput label="Taux horaire (facturation)" w={{ base: '100%', sm: 260 }} min={0} decimalScale={2} suffix=" €/h" hideControls
-        placeholder={projects.find((p) => String(p.id) === projectId)?.hourlyRate != null ? `Projet : ${projects.find((p) => String(p.id) === projectId).hourlyRate} €/h` : 'Non facturé'}
-        value={hourlyRate} onChange={setHourlyRate} />
+      <Group gap="xs" align="flex-end" wrap="wrap">
+        <NumberInput label="Taux horaire" w={{ base: '100%', xs: 170 }} min={0} decimalScale={2} suffix=" €/h" hideControls
+          placeholder={projects.find((p) => String(p.id) === projectId)?.hourlyRate != null ? `Projet : ${projects.find((p) => String(p.id) === projectId).hourlyRate} €/h` : 'Non facturé'}
+          value={hourlyRate} onChange={setHourlyRate} />
+        <NumberInput label={<EstimateLabel />} w={{ base: '100%', xs: 170 }}
+          min={0} max={9999} step={0.25} decimalScale={2} decimalSeparator="," allowNegative={false} suffix=" h" hideControls
+          placeholder="ex. 1,5 h" value={estimate} onChange={(v) => { setEstTouched(true); setEstimate(v); }} />
+      </Group>
 
       <Group justify="flex-end" mt="xs">
         <Button variant="subtle" color="gray" onClick={onCancel}>Annuler</Button>
